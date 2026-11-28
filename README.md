@@ -2,8 +2,8 @@
 
 ### A quantitative-trading platform in C++20: an exchange you can connect to, the market data it publishes, a crash-safe event log, risk and portfolio maths, and option pricing — each piece checked against closed forms, published numbers, or an independent reference.
 
-**Status: work in progress — 15 of 20 planned work packages are done and passing.** What exists is listed below; what is still to come
-(market-making and execution strategies, stat-arb and ML signals, American/rough-Heston pricing, end-to-end demo) is in
+**Status: work in progress — 17 of 20 planned work packages are published and passing.** What exists is listed below; what is still to come
+(market-making strategies, American/rough-Heston pricing, end-to-end demo) is in
 [`meridian/WORKPLAN.md`](meridian/WORKPLAN.md). Nothing here is a trading system and nothing is investment advice.
 
 ```
@@ -32,6 +32,8 @@
 | `eval` | probabilistic and deflated Sharpe, probability of backtest overfitting, purged / combinatorial cross-validation | worked deflated-Sharpe example, brute-force overfitting probability |
 | `backtest` | event-driven backtester: simulated venue and ITCH-replay venue, latency, fees, queue-position fill models (risk-averse, probabilistic, exact L3 FIFO), parameter sweeps | no look-ahead proven over 10^4 events, idle strategy leaves the simulator hash unchanged, hand-computed fees/ledger/queue cases, bit-identical on 1/4/16 threads |
 | `ml` | ridge, elastic net, logistic regression, gradient-boosted trees, small MLP, fractional differentiation, triple-barrier labels, purged CV | closed forms and independent solves to 1e-8..1e-10, backprop gradients vs numerical to 1e-6, GBT bit-identical on 1/4/16 threads |
+| `exec` | Almgren–Chriss, Obizhaeva–Wang, transient-impact propagator, TWAP/VWAP/POV/implementation-shortfall, pre-registered impact experiment | closed forms, optimiser vs Obizhaeva–Wang within 1% |
+| `alpha` | ADF, Engle–Granger, Johansen, Ornstein–Uhlenbeck thresholds, Kalman pairs trading, order-flow ML signal | statsmodels reference values to 1e-8, ADF size and power by simulation |
 | `flow` | Hawkes order-flow simulation and fitting, latent-liquidity crowd, order-flow imbalance, micro-price | stationary rate within statistical error; residual KS test |
 
 Selected measured numbers (one machine, noisy, see each library's `bench/baseline.csv`): matching engine about 4.9 M operations/s
@@ -39,8 +41,12 @@ Selected measured numbers (one machine, noisy, see each library's `bench/baselin
 
 ## Honest limits
 
-- **Square-root impact law: not reproduced.** The simulated crowd gives partly concave impact (quadrupling order size multiplies
-  impact by ~2.45; linear would be 4, square root 2), with wide error bars. Parameters were fixed before running, not tuned.
+- **Square-root impact law: not reproduced.** Pre-registered experiment (200 seeds, 6 order sizes, pass band 0.4–0.7 written into the
+  source before running, no parameter tuning): fitted exponent 1.36 with a 95% interval of 0.71 to 6.72. The rule labels this
+  "linear", but the exponent is poorly determined: impact is near zero for small orders and jumps for the largest ones. Raw output is
+  in `meridian/libs/exec/results/`.
+- **The ML signal does not make money.** Purged cross-validation AUC is about 0.75–0.77 on simulated data, yet all 12 configurations
+  lose after crossing the spread.
 - The matching engine and its reference engine were written by the same author, so they can share a misreading of a rule. One such
   bug (fill-or-kill vs self-trade prevention) was found and fixed.
 - The journal survives a process crash but has **no power-loss durability**, and a full disk crashes the process.

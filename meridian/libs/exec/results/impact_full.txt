@@ -1,0 +1,40 @@
+PRE-REGISTRATION (fixed before running; parameters are never re-tuned after seeing the result)
+Market: flow::MarketSim, LatentCrowd (flow defaults) + NoiseTaker (flow defaults), symbol sim_symbol().
+Per seed: a no-metaorder burn-in of burn_s (3600 s) measures V = lots traded in it. The mid is sampled every
+duration_s (120 s) in the burn-in; sigma = sqrt(mean squared mid change over one duration), pooled over all seeds.
+Metaorder: BUY of Q = round(f V) lots, f in {0.0025,0.005,0.01,0.02,0.04,0.08}, as `slices` (60) market IOC
+children at equal times over duration_s, injected into the simulator. 200 independent seeds per size; the same
+200 seeds are used for every size, so a seed's burn-in is identical for all sizes and for its control.
+Impact I = (mid_end - mid_start) / sigma with mid_end taken at the end of the duration. PRIMARY estimator: paired,
+I_paired = I - I_control, where the control is the same seed without a metaorder (it removes the common
+fundamental path and crowd noise; the unpaired I is reported as a sensitivity). Bucket means over seeds; delta =
+OLS slope of log(mean I) on log(Q/V) over the buckets with a positive mean (nominal Q/V). 95% CI and the
+standard error from an iid bootstrap over seeds (2000 replicates; a stationary bootstrap with mean block 1,
+since independent seeds have no serial dependence), resampling whole seeds across all sizes. Decay: paired impact
+at end + 2 duration over paired impact at the end, at the largest size.
+Outcomes: CI includes 1 -> 'linear impact (sqrt law not reproduced)'. CI excludes 1 and delta in [0.4, 0.7] ->
+'square-root-like concave impact reproduced in simulation'. CI excludes 1, delta in (0.7, 1) -> 'concave but
+steeper than sqrt'. CI excludes 1, delta < 0.4 -> 'concave and shallower than sqrt'. delta > 1 with the CI
+excluding 1 -> 'convex'. Any of them is shipped. The pass band for the sqrt claim is delta in [0.4, 0.7].
+Secondary (added after one 60-seed reduced-design run, before the full run; never used for the outcome): a
+least-squares power law on all bucket means (no positivity needed, so no selection effect), with its bootstrap CI.
+Prior from flow's WP-11 smoke (48 seeds, same crowd): impact ratio 2.45 for 4x size (linear 4, sqrt 2).
+# meridian exec impact experiment (WP-17)
+# sizes=0.0025,0.005,0.01,0.02,0.04,0.08
+# seeds=200 seed0=1 burn_s=3600 duration_s=120 slices=60 boot_reps=2000 boot_seed=777
+# latent: density_slope=20 reveal_ticks=5 cancel_rate=0 refresh_rate=0.00166667 fund_vol=0.1 unit=5 max_ticks=60 wake_ns=50000000
+# noise_taker: rate=0.2 min_size=1 max_size=5 branching=0 buy_prob=0.5
+V (lots per burn-in hour) 2169.4   sigma 1.5452 ticks   min fill ratio 1.0000
+       Q/V I/sigma paired         se    I/sigma raw         se
+    0.0025       -0.02103    0.04249        0.02103    0.06813
+    0.0050        0.01941    0.04603        0.06148    0.07142
+    0.0100        0.03236    0.04723        0.07442    0.06876
+    0.0200        0.04368    0.04699        0.08575    0.07385
+    0.0400        0.37535    0.05059        0.41742    0.06997
+    0.0800        0.64069    0.05360        0.68276    0.07785
+delta = 1.3625  (bootstrap se 1.8867, OLS se 0.2487)  95% CI [0.7071, 6.7216]  R2 0.9091  buckets 5  boot failed 97/2000
+secondary (least squares on all bucket means) delta_nls = 1.2065  (bootstrap se 0.1734)  95% CI [0.9120, 1.5751]
+unpaired delta = 0.9599  CI [0.4831, 2.6215]
+decay ratio after 2x duration (largest size) = 0.1010
+OUTCOME: linear impact (sqrt law not reproduced)
+wrote impact_full.csv
