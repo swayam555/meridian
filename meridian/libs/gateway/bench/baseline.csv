@@ -1,0 +1,4 @@
+name,ns_p50,ns_p90,ns_p99,mops,batches,batch_size
+parser_frames,32.0674,33.1143,34.8706,31.0084,1000,4096
+loopback_rtt@noisy,29109.0000,35933.0000,69051.0000,0.0344,1000,1
+orders_8clients@noisy,1612.9264,1612.9264,1612.9264,0.6200,1,570492

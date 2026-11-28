@@ -1,0 +1,6 @@
+build/
+.toolchain
+*/results/
+soft_checks.csv
+*.log
+fuzz_crashes_*/

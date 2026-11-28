@@ -1,0 +1,74 @@
+# Meridian
+
+### A quantitative-trading platform in C++20: an exchange you can connect to, the market data it publishes, a crash-safe event log, risk and portfolio maths, and option pricing — each piece checked against closed forms, published numbers, or an independent reference.
+
+**Status: work in progress — 12 of 20 planned work packages are done and passing.** What exists is listed below; what is still to come
+(backtester, ML, market-making and execution strategies, stat-arb, American/rough-Heston pricing, end-to-end demo) is in
+[`meridian/WORKPLAN.md`](meridian/WORKPLAN.md). Nothing here is a trading system and nothing is investment advice.
+
+```
+ simulated crowd ──▶ ┌────────────────────┐ ──▶ ITCH-style feed ──▶ order-book rebuilder
+ (Hawkes, latent     │  matching engine   │
+  liquidity)         │  limit/market/IOC/ │ ──▶ crash-safe journal ──▶ deterministic replay
+                     │  FOK/stop/iceberg/ │
+ TCP clients ──────▶ │  peg + auctions    │ ──▶ TCP gateway replies
+ (binary protocol)   └────────────────────┘
+                                   pricing · risk · portfolio · evaluation (separate libraries)
+```
+
+## What is built (all with tests; release, UBSan and TSan builds are green)
+
+| Library | What it does | Checked against |
+|---|---|---|
+| `core` | lock-free SPSC ring, CRC32C, state hashing, arenas, in-repo fuzz and benchmark harness | RFC 3720 CRC vectors, FNV reference values, slicing-by-8 vs bitwise on 10,000 random inputs |
+| `numerics` | two QP solvers (ADMM, active-set), eigen solver, Levenberg–Marquardt, quadrature, special functions | quadprog textbook example exactly, 200 random QPs, AS241 normal quantile to 1e-15 |
+| `pricing` | Black–Scholes, Heston / Variance-Gamma / CGMY / Merton by the COS and Lewis methods, forward-mode Greeks, rough Bergomi | Fang–Oosterlee benchmark prices (Heston 5.785155434), put–call parity, closed-form Greeks to 1e-12 |
+| `journal` | memory-mapped write-ahead log with crash recovery and replay | 500 torn-tail cuts, bit-flip detection, 20 SIGKILL runs, snapshot+tail replay hashes |
+| `exchange` | multi-symbol matching engine: limit, market, IOC, FOK, stop, iceberg, pegged, post-only, self-trade prevention, opening/closing auctions | a second, deliberately simple reference engine: 40M+ random commands with zero mismatches; hand-worked scenarios |
+| `feed` | ITCH 5.0 encoder/decoder, MoldUDP64, L3 book rebuilt from the feed | all 23 message lengths vs the Nasdaq spec; rebuilt book equals the engine's through auctions, icebergs, stops and pegs |
+| `gateway` | TCP server and client with a binary protocol, sessions, a sequencer that journals every command | 16 clients × 50,000 orders: no lost or duplicated replies; journal replay equals the live state hash |
+| `risk` | VaR / expected shortfall, GARCH, EWMA, extreme-value tails, Ledoit–Wolf shrinkage, Kupiec / Christoffersen tests | closed-form normal VaR/ES, exact Kupiec table, Marchenko–Pastur edges |
+| `portfolio` | min-variance, max-Sharpe, Black–Litterman, risk parity, hierarchical risk parity, Kelly | closed forms to 1e-8, numpy/scipy reference values |
+| `eval` | probabilistic and deflated Sharpe, probability of backtest overfitting, purged / combinatorial cross-validation | worked deflated-Sharpe example, brute-force overfitting probability |
+| `flow` | Hawkes order-flow simulation and fitting, latent-liquidity crowd, order-flow imbalance, micro-price | stationary rate within statistical error; residual KS test |
+
+Selected measured numbers (one machine, noisy, see each library's `bench/baseline.csv`): matching engine about 4.9 M operations/s
+(p50 ~180 ns); ITCH decode ~50 M messages/s; journal append 64 B in ~100 ns; gateway loopback round trip p50 29 µs.
+
+## Honest limits
+
+- **Square-root impact law: not reproduced.** The simulated crowd gives partly concave impact (quadrupling order size multiplies
+  impact by ~2.45; linear would be 4, square root 2), with wide error bars. Parameters were fixed before running, not tuned.
+- The matching engine and its reference engine were written by the same author, so they can share a misreading of a rule. One such
+  bug (fill-or-kill vs self-trade prevention) was found and fixed.
+- The journal survives a process crash but has **no power-loss durability**, and a full disk crashes the process.
+- The ITCH codec was verified against the Nasdaq specification, not against real exchange capture files.
+- Some benchmark targets are marginal or missed (e.g. 1M-deep book 3.95 M ops/s against a 4 M soft target); see the `LIMITS.md` in each library.
+- Every library has a `LIMITS.md` listing deviations from the plan and open issues.
+
+## Build and run
+
+No system compiler is needed: the toolchain is `zig c++` installed from PyPI.
+
+```bash
+uv venv .toolchain/.venv
+uv pip install --python .toolchain/.venv/bin/python ziglang cmake ninja
+
+QC_JOBS=4 ./build.sh release --test     # build + all tests (about 3 minutes)
+./build.sh ubsan --test                 # undefined-behaviour sanitizer
+./build.sh tsan --test                  # thread sanitizer (parallel tests)
+```
+
+Examples (after a release build): `build/release/meridian/libs/exchange/mer_book --scenario auction`,
+`mer_price --model heston --convergence`, `mer_itch_tool`, `mer_gateway_server`, `mer_journal_tool`, `mer_risk`, `mer_eval`.
+(Use `QC_JOBS=4` on small machines.)
+
+## Design and research
+
+- [`meridian/ARCHITECTURE.md`](meridian/ARCHITECTURE.md) — modules, dependency graph, interfaces
+- [`meridian/WORKPLAN.md`](meridian/WORKPLAN.md), [`TESTPLAN.md`](meridian/TESTPLAN.md), [`DEMO.md`](meridian/DEMO.md), [`RISKS.md`](meridian/RISKS.md)
+- [`research/`](research/) — three research notes (microstructure & backtesting; pricing, volatility & risk; stat-arb, ML & platform
+  engineering). Citations, benchmark numbers and formulas were checked against sources; items that could not be confirmed are tagged
+  as unverified in the notes.
+
+Related, separate projects: [orderflow-lab](https://github.com/swayam555/orderflow-lab) and [roughvol](https://github.com/swayam555/roughvol).
