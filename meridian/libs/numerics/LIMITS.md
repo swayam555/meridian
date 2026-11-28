@@ -60,3 +60,9 @@ Discovered while implementing:
   TESTPLAN D-5 (CRC32C) is listed against WP 02 but belongs to core (WP-01) and is not implemented here.
 - **Bench.** `bench/baseline.csv` comes from one release run with the build lock held; other agents' builds were
   excluded but the machine was not otherwise idle.
+
+## Found during portfolio integration
+
+- **ADMM does not solve every portfolio problem to tolerance.** On the efficient frontier it failed on 13 points; the
+  portfolio library falls back to the Goldfarb-Idnani active-set solver for these (see portfolio LIMITS). Do not use
+  the ADMM solver alone for frontier tracing.

@@ -14,6 +14,9 @@
 #include "meridian/pricing/cos.hpp"
 #include "meridian/pricing/dual_math.hpp"
 #include "meridian/pricing/lewis.hpp"
+#include "meridian/pricing/lsm.hpp"
+#include "meridian/pricing/pde.hpp"
+#include "meridian/pricing/rough_heston.hpp"
 #include "meridian/pricing/sabr.hpp"
 #include "meridian/pricing/ssvi.hpp"
 #include "meridian/pricing/svi.hpp"
@@ -90,6 +93,15 @@ int main(int argc, char** argv) {
         }
         const HestonParams start{2.0, 0.05, 0.3, -0.3, 0.03};
         row("heston_calibrate_5x8", time_us([&](int) { return heston_calibrate(100, 0, 0, hq, start).rmse; }, 10), 10);
+    }
+
+    // WP-19: PDE, LSM (single thread, 1e5 regression + 1e5 pricing paths, 50 dates), rough Heston COS.
+    row("pde_cn_400x400", time_us([&](int i) { return pde_price_1d(100, 100 + 1e-9 * i, 1.0, 0.05, 0.0, 0.2, false, false, {400, 400, 4.0, 2}); }, 5), 5);
+    row("pde_american_400x400", time_us([&](int i) { return pde_price_1d(100, 100 + 1e-9 * i, 1.0, 0.05, 0.0, 0.2, false, true, {400, 400, 4.0, 2}); }, 5), 5);
+    row("lsm_1e5", time_us([&](int) { return lsm_american_put(36, 40, 1.0, 0.06, 0.0, 0.2).price; }, 1), 1);
+    {
+        const RoughHestonParams rp{0.62, 0.1, 0.3156, 0.331, -0.681, 0.0392};
+        row("rough_heston_cos_n256_s200", time_us([&](int i) { return cos_price(*rough_heston_cf(0, 0, rp, 1.0, 200), 100, 100 + 1e-9 * i, 0, 0, true, c256); }, 3), 3);
     }
 
     // Dual<4> vs double: the same Black price, discounted, with 4 derivative lanes.

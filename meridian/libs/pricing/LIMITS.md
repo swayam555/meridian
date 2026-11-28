@@ -112,3 +112,63 @@ Discovered while implementing:
 - Port notes: rv `calibration` is `pricing/rough/rbergomi_calibration` with `numerics::levenberg_marquardt` (rv lm is already in
   numerics); `test_calibration` and `test_calibration_slow` are `test_rbergomi_calibration(_slow).cpp` with only the namespace
   and header changed. Same-seed slow test: 7 iterations, cost 5e-17; different seed: 8 iterations, params within 0.01.
+
+## WP-19
+
+pricing-III: the 1-D PDE handles constant-coefficient Black-Scholes only (no local vol PDE). American exercise uses
+a penalty method, accurate to about 1e-3 at practical grids, and the 1e-6 European accuracy quoted in some notes is
+not claimed. LSM is low-biased (sub-optimal exercise from a finite basis). Prices come with MC standard errors and
+are checked against literature intervals, not point values. Rough Heston uses the fractional Adams scheme, whose
+error is O(N^{−(1+α)}) at best and is often worse near t = 0 because of the singular kernel. The rates printed are
+those of this implementation.
+
+Discovered while implementing:
+
+- **PDE needs payoff smoothing to meet the 400 x 200 oracle.** With the nodal payoff and the ln 4 half-width of
+  `S_max_mult = 4` the ATM European put error at 400 x 200 is 1.1e-3 (prototype), just outside the 1e-3 check, almost all
+  of it spatial. `pde_price_1d` therefore starts from the cell-averaged payoff (Pooley-Vetzal-Forsyth): error 8.1e-5,
+  errors 1.31e-3 / 3.24e-4 / 8.07e-5 on (100,50)/(200,100)/(400,200), ratios 4.05 / 4.01. The research figure 1e-6 on
+  this grid is not reached (soft check logs FAIL by design). The grid half-width is
+  max(ln S_max_mult, 6 sigma sqrt(T)) + |r - q - sigma^2/2| T, i.e. it grows beyond `S_max_mult` when needed.
+- **PDE under-resolves boundary layers when 2|r - q| / sigma^2 is large.** American put S = K = 100, T = 5, r = 0.15,
+  sigma = 0.05: 0.235 at nS = 400 against 0.304 (CRR n = 8000); nS = 800 / 1600 / 3200 give 0.282 / 0.303 / 0.3045.
+  Refine nS in such cases; nothing warns about it.
+- **Penalty iteration.** P = 1e8. Nodes with zero payoff are never penalised; a node within 1e-12 relative of the
+  payoff counts as active (otherwise it flips for ever, the penalised violation being below one ulp). The active set can
+  move one node per iteration, so the iteration cap is nS + 100.
+- American PDE S = K = 100: 6.09005 at 800 x 400 (CRR n = 8000: 6.09028).
+- **LSM put grid** (20 points, degree 3, 1e5 + 1e5 antithetic paths, 50 dates per year, seed 1): all within
+  3 se + 0.02; worst -0.023 (S = 36, sigma = 0.2, T = 1: 4.4637 against 4.487), which relies on the 0.02 allowance (se
+  0.006). 4 of 20 miss the soft 2 se band, all on the low side. The reference is the continuous-exercise value, so part
+  of the gap is the 50-date approximation.
+- **Bermudan max-call with the specified basis is visibly low**: 8.012 / 13.857 / 21.229 (se 0.035 / 0.042 / 0.045)
+  against 8.075 / 13.902 / 21.345. All are inside the hard band [AB_lo - 3 se - 0.03, AB_hi + 3 se] but **below the
+  Andersen-Broadie intervals** (soft checks log FAIL). With 4e5 paths the same basis gives 8.040 / 13.870 / 21.287. A
+  throw-away experiment with an ordered basis (powers of max, min, max*min, (max - min)^3) and 4e5 paths gave
+  8.065 / 13.906 / 21.317, so the shortfall is mostly the basis (plus sampling noise), not the engine.
+  `cfg.basis_degree` and `cfg.steps` are ignored for the max-call.
+- The LSM standard error is that of the pricing sample only (not the variability of the fitted policy). Regression uses
+  Givens QR (no normal equations). Immediate exercise at t = 0 (put only) is one yes/no comparison with the estimate;
+  the Bermudan max-call has no t = 0 exercise. Regression paths are stored (paths x dates x assets doubles).
+- **Rough Heston stability.** The explicit predictor-corrector blows up when dt^alpha / Gamma(alpha + 2) |dF/dh|
+  exceeds a threshold that was as low as 0.43 in a parameter sweep (alpha = 1; 0.6 to 1.2 for smaller alpha).
+  `phi(u)` therefore raises the step count for large |u| until that number is <= 0.3, up to
+  max(8 * adams_steps, 1600); beyond that it returns 0 only if |phi| < 1e-10 at a smaller resolvable argument on the
+  same ray (this assumes |phi| keeps decaying) and throws otherwise. So `adams_steps` is a minimum, and large-u
+  evaluations can cost 64 times more or beyond.
+- **Cumulants** c1, c2, c4 (COS interval only) come from a 16-point Cauchy integral of ln phi with radius
+  min(0.5, 0.2 / sqrt(max(theta, v0) T)); there is no closed form for c4. Moment explosion is not detected beyond the
+  non-finite check.
+- **The martingale check is weak**: at u = -i the Riccati forcing is exactly 0, so h = 0 and phi(-i) = e^{(r-q)T} holds
+  by construction. Stronger checks: the nu = 0 Gaussian CF, a fractional power-series solution of the full Riccati
+  (alpha = 0.62, T = 0.1: 5.5e-9 to 1.5e-6) and the alpha = 1 Heston limit.
+- **nu = 0 tolerance depends on |a|**: error at N = 800 is 4e-8 / 1e-7 / 7e-7 for a = 0.5 / 1 / 3 (the tested range) and
+  about 7e-6 at a = 10 (|h| = 39); the 1e-6 check is not true for all arguments.
+- Mittag-Leffler test errors for N = 50..800: 3.71e-5, 1.09e-5, 3.23e-6, 9.60e-7, 2.86e-7 (matches research/02).
+- alpha = 1, 2000 steps: Heston COS price differs by -2.8e-7 (N = 500: 5.7851551554 against 5.7851554340); 500 steps
+  give -4.5e-6.
+- alpha = 0.62 prices (the parameters of `mer_rough`): successive step doublings 200 -> 1600 shrink the change by about
+  3.1 each (order 1.64; 1 + alpha = 1.62 predicts 3.07). At 200 steps the price error is of order 2e-4 for T = 0.5 and
+  4e-4 for T = 2. No independent (Monte Carlo) price check of the alpha < 1 case exists here.
+- Bench rows `pde_cn_400x400`, `pde_american_400x400`, `lsm_1e5`, `rough_heston_cos_n256_s200` were appended to
+  `bench/baseline.csv` from a run on a loaded machine (load average about 4 to 5); the older rows were not re-measured.
