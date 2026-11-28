@@ -54,3 +54,61 @@ Discovered while implementing:
   `test_skew_slow` is `test_rbergomi_slow.cpp`. rv `lm`/`calibration` stay out (WP-02 and WP-15). The rv Black-Scholes
   forward API (`bs_price<T>(OptType, F, K, s)`, `implied_vol(OptType, price, F, K, T)`) is kept next to the new spot API;
   the overloads differ in arity.
+
+## WP-15
+
+pricing-II: the Hagan SABR formula is an asymptotic expansion. It is inaccurate for long maturities and low
+strikes, can imply negative densities, and no exact published benchmark is used: SABR is checked only by limits
+and Monte Carlo. The SSVI no-arbitrage conditions implemented are the Gatheral-Jacquier *sufficient* conditions,
+not necessary ones. Raw-SVI butterfly checks are done numerically on a grid (finite k range). Dupire local vol is
+computed from the fitted total variance surface with linear interpolation in T between slices, and is noisy where
+∂w/∂T is small. Heston calibration recovers synthetic parameters, but κ and θ are weakly identified on real data.
+
+Discovered while implementing:
+
+- **Heston c4 (WP-03 constant) was wrong by 4e-5 relative; the research value is right.** An independent 60-digit
+  mpmath Taylor expansion of ln φ (FO parameters, T = 1, r = q = 0) gives c4 = 0.00748678221455, which equals research/02's
+  0.0074867822 (c1 = -0.0142898930, c2 = 0.0315711520 also match). The old `heston_cf` stencil (5-point central difference
+  of ln φ with one Richardson step) returned 0.0074864884. `cf_bs_heston.cpp` now takes c4 = 4! [u^4] ln φ from a 64-point
+  trapezoid Cauchy integral on |u| = 0.1/sqrt(c2) and returns 0.0074867822 to rounding. It only moves the COS interval;
+  all pricing-I oracles are unchanged (5.7851554340 at N = 500, L = 12, c4).
+- **SSVI power-law family needs γ ≤ 1/2, not "any γ in (0,1)".** research/02 §2.2 says eq. (4.5) is arbitrage-free for every
+  γ in (0,1) when η(1+|ρ|) ≤ 2. Numerically it is not: with η(1+|ρ|) = 1.99 and γ = 0.7 the Durrleman g reaches -2.7 to -3.4
+  at small θ (θ φ² ~ η² θ^(1-2γ) diverges as θ → 0), for γ = 0.95 about -240, whereas γ ∈ {0.25, 0.5} gives g ≥ 0.21 for
+  θ ∈ [1e-4, 1e3], |k| ≤ 60. `ssvi_sufficient_no_arb` is therefore η(1+|ρ|) ≤ 2 **and** 0 < γ ≤ 1/2 (Thm 4.2 applied to
+  the family). The tests pin the η(1+|ρ|) = 1.99 / 2.01 boundary for γ ≤ 1/2 and assert that γ = 0.7 has g < 0.
+- **"g ≥ 0 iff θφ² ≤ 4" (research/02 oracle for ρ = 0) is not an iff.** Thm 4.2 is sufficient: at θ = 1, ρ = 0 the slice with
+  θφ² = 4.5 still has g ≥ 0 (min g 0.18); the research flip at 4.009 occurs only where θ = 4, i.e. at the slope bound
+  θφ = 4 (Lee). `ssvi_butterfly_condition` is tested as an exact boolean at 3.99 / 4.01 (as the WP asks), and a
+  parameter set failing the family condition but with numerically g ≥ 0 everywhere (ρ = -0.7, η = 1.3, γ = 0.5, η(1+|ρ|) = 2.21,
+  min g 0.23) is printed in `test_ssvi`.
+- **The published Gatheral-Jacquier arbitrage-free SVI parameter set was not available to check**, so the "g ≥ 0" test uses an
+  own slice (a, b, ρ, m, σ) = (0.04, 0.4, -0.4, 0, 0.1), verified independently (mpmath 40 digits: min g = 0.0812002560 at
+  k = -0.38344). The Vogt example (a = -0.0410, b = 0.1331, ρ = 0.3060, m = 0.3586, σ = 0.4153) has min g = -0.0328635735 at
+  k = 0.8792625416 in the same independent calculation, which the test reproduces to 1e-8.
+- **The Dupire denominator is exactly Durrleman's g**, so `dupire_local_var` returns NaN wherever g ≤ 0 (butterfly arbitrage)
+  and the local-vol MC floors those points at 1e-8 and caps local variance at 25. Beyond the last slice the surface extends
+  the last segment linearly in T; before the first slice it scales the first slice by T/T_0.
+- **Dupire repricing**: local-vol MC (2e5 paths, 200 log-Euler steps, common paths for the strip) reprices an SSVI surface
+  (ρ = -0.3, η = 1, γ = 0.5, 20% ATM vol) at 5 strikes × T ∈ {0.5, 1} within 0.7 to 1.3 standard errors (se 1.1e-4 to 3.8e-4), all
+  errors positive (+0.8e-4 to +3.8e-4, i.e. common-random-number sampling noise). The research figure 1e-5 is not reachable at this
+  path count (se is 10 to 40 times larger); the `soft_dupire_reprice_*` checks against 1e-5 therefore log FAIL by design. The hard
+  band is 4 se + 2e-3.
+- **SVI calibration**: the Zeliade inner problem is solved exactly by `numerics::qp_active_set` on the Zeliade polytope
+  (0 ≤ a ≤ max w, |d| ≤ c ≤ 4σ, |d| ≤ 4σ - c). It therefore needs a ≥ 0 and cannot fit slices with negative a (e.g. the Vogt
+  slice); the final 5-parameter LM polish keeps its result only if it stays in the raw-SVI domain and lowers the RMSE. Noise-free
+  slices are recovered to RMSE ~ 3e-17 (needs the outer Nelder-Mead at ftol 1e-22 plus the polish).
+- **SABR**: Hagan's z/x(z) factor uses its Taylor series for |z| < 1e-5 so that K → F is continuous to ~1e-8 relative.
+  Obloj's formula is identical to Hagan's at β = 1 (the tests pin 1e-13) and differs by about 0.035 vol points at β = 0.5, K = 0.6F.
+  The Euler MC (absorbing at 0, β = 0.5, T = 1, 2e5 × 200) sits 0.05 to 0.08 vol points above Hagan at 3 strikes (soft limit 0.5);
+  most of that is Euler discretisation, not a Hagan error, and nothing here can separate the two.
+- **Heston calibration** converges in 10 LM iterations (76 evaluations, 0.2 s) to price RMSE 1e-14 from (2, 0.05, 0.3, -0.3, 0.03),
+  parameters to the printed 5 digits (the test asserts 1e-4) on noise-free 5 × 8 data. This is the easy case: data and model share the COS settings (N = 256, L = 12, c4),
+  there is no noise, and the grid is dense in T; on real quotes κ-θ and v0-θ trade off (flat valley), so do not read the
+  noise-free recovery as identifiability. No Feller constraint is imposed (the FO set itself has 2κθ/σ² = 0.38 < 1).
+- **SSVI calibration** (`ssvi_calibrate`, not in the WP list but used by `mer_surface` and TESTPLAN I-5) takes the slice thetas as
+  inputs and fits (ρ, η, γ) by LM; it does not enforce the sufficient condition, so check `ssvi_sufficient_no_arb` and the grid
+  checks on its output.
+- Port notes: rv `calibration` is `pricing/rough/rbergomi_calibration` with `numerics::levenberg_marquardt` (rv lm is already in
+  numerics); `test_calibration` and `test_calibration_slow` are `test_rbergomi_calibration(_slow).cpp` with only the namespace
+  and header changed. Same-seed slow test: 7 iterations, cost 5e-17; different seed: 8 iterations, params within 0.01.

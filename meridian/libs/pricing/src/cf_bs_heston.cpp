@@ -37,10 +37,18 @@ class HestonCf final : public LogCf {
         if (s >= 1e-6) c4_ = numerical_c4();
     }
     cd phi(cd u) const override {
+        if (p_.sigma < 1e-6) return std::exp(kI * u * (rq_ * T_ - 0.5 * vbar_) - 0.5 * vbar_ * u * u);
+        return std::exp(log_phi(u));
+    }
+    double c1() const override { return c1_; }
+    double c2() const override { return c2_; }
+    double c4() const override { return c4_; }
+    double T() const override { return T_; }
+
+  private:
+    // ln phi(u) without the outer log (no branch problem near u = 0); sigma >= 1e-6 only.
+    cd log_phi(cd u) const {
         const double k = p_.kappa, th = p_.theta, s = p_.sigma, rho = p_.rho;
-        if (s < 1e-6) {
-            return std::exp(kI * u * (rq_ * T_ - 0.5 * vbar_) - 0.5 * vbar_ * u * u);
-        }
         const double s2 = s * s;
         const cd iu = kI * u;
         const cd b = k - rho * s * iu;
@@ -49,25 +57,21 @@ class HestonCf final : public LogCf {
         const cd edT = std::exp(-d * T_);
         const cd C = rq_ * iu * T_ + (k * th / s2) * ((b - d) * T_ - 2.0 * std::log((1.0 - g * edT) / (1.0 - g)));
         const cd D = ((b - d) / s2) * (1.0 - edT) / (1.0 - g * edT);
-        return std::exp(C + D * p_.v0);
+        return C + D * p_.v0;
     }
-    double c1() const override { return c1_; }
-    double c2() const override { return c2_; }
-    double c4() const override { return c4_; }
-    double T() const override { return T_; }
-
-  private:
-    // The closed form of c4 is "involved" (FO 2008), so c4 = d^4/du^4 ln phi at 0 comes from a central 5-point stencil
-    // with one Richardson step (step h/2 and h): error O(h^4) ~ 1e-6 relative, ample for the COS interval.
+    // Heston has no short closed form for c4 (FO: "involved"). c4 = d^4 ln phi / d(iu)^4 at 0 = 4! [u^4] ln phi, taken
+    // from a trapezoid Cauchy integral on the circle |u| = 0.1/sqrt(c2) (64 points: aliasing error (0.1/R)^64, R the
+    // radius of analyticity, i.e. rounding level). The earlier real-axis stencil was 4e-5 relative off (0.0074864884
+    // against the independent mpmath value 0.0074867822, see LIMITS.md).
     double numerical_c4() const {
-        const double h0 = 0.05 / std::sqrt(c2_);
-        auto lnphi = [&](double u) { return std::log(phi(cd(u, 0.0))); };
-        auto stencil = [&](double h) {
-            const cd v = lnphi(2.0 * h) - 4.0 * lnphi(h) - 4.0 * lnphi(-h) + lnphi(-2.0 * h);  // ln phi(0) = 0
-            return v.real() / (h * h * h * h);
-        };
-        const double d1 = stencil(h0), d2 = stencil(0.5 * h0);
-        return (4.0 * d2 - d1) / 3.0;
+        constexpr int kM = 64;
+        const double r = 0.1 / std::sqrt(c2_);
+        cd acc{0.0, 0.0};
+        for (int j = 0; j < kM; ++j) {
+            const cd e = std::polar(1.0, 2.0 * std::acos(-1.0) * j / kM);
+            acc += log_phi(r * e) * std::pow(std::conj(e), 4);
+        }
+        return 24.0 * acc.real() / (kM * r * r * r * r);
     }
     HestonParams p_;
     double rq_, T_, c1_ = 0, c2_ = 0, c4_ = 0, vbar_ = 0;

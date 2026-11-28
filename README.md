@@ -2,8 +2,8 @@
 
 ### A quantitative-trading platform in C++20: an exchange you can connect to, the market data it publishes, a crash-safe event log, risk and portfolio maths, and option pricing — each piece checked against closed forms, published numbers, or an independent reference.
 
-**Status: work in progress — 12 of 20 planned work packages are done and passing.** What exists is listed below; what is still to come
-(backtester, ML, market-making and execution strategies, stat-arb, American/rough-Heston pricing, end-to-end demo) is in
+**Status: work in progress — 15 of 20 planned work packages are done and passing.** What exists is listed below; what is still to come
+(market-making and execution strategies, stat-arb and ML signals, American/rough-Heston pricing, end-to-end demo) is in
 [`meridian/WORKPLAN.md`](meridian/WORKPLAN.md). Nothing here is a trading system and nothing is investment advice.
 
 ```
@@ -22,7 +22,7 @@
 |---|---|---|
 | `core` | lock-free SPSC ring, CRC32C, state hashing, arenas, in-repo fuzz and benchmark harness | RFC 3720 CRC vectors, FNV reference values, slicing-by-8 vs bitwise on 10,000 random inputs |
 | `numerics` | two QP solvers (ADMM, active-set), eigen solver, Levenberg–Marquardt, quadrature, special functions | quadprog textbook example exactly, 200 random QPs, AS241 normal quantile to 1e-15 |
-| `pricing` | Black–Scholes, Heston / Variance-Gamma / CGMY / Merton by the COS and Lewis methods, forward-mode Greeks, rough Bergomi | Fang–Oosterlee benchmark prices (Heston 5.785155434), put–call parity, closed-form Greeks to 1e-12 |
+| `pricing` | Black–Scholes, Heston / Variance-Gamma / CGMY / Merton by the COS and Lewis methods, SABR, SVI/SSVI with no-arbitrage checks, Dupire local volatility, calibration, forward-mode Greeks, rough Bergomi | Fang–Oosterlee benchmark prices (Heston 5.785155434), put–call parity, closed-form Greeks to 1e-12, independent 40-digit checks for SVI |
 | `journal` | memory-mapped write-ahead log with crash recovery and replay | 500 torn-tail cuts, bit-flip detection, 20 SIGKILL runs, snapshot+tail replay hashes |
 | `exchange` | multi-symbol matching engine: limit, market, IOC, FOK, stop, iceberg, pegged, post-only, self-trade prevention, opening/closing auctions | a second, deliberately simple reference engine: 40M+ random commands with zero mismatches; hand-worked scenarios |
 | `feed` | ITCH 5.0 encoder/decoder, MoldUDP64, L3 book rebuilt from the feed | all 23 message lengths vs the Nasdaq spec; rebuilt book equals the engine's through auctions, icebergs, stops and pegs |
@@ -30,6 +30,8 @@
 | `risk` | VaR / expected shortfall, GARCH, EWMA, extreme-value tails, Ledoit–Wolf shrinkage, Kupiec / Christoffersen tests | closed-form normal VaR/ES, exact Kupiec table, Marchenko–Pastur edges |
 | `portfolio` | min-variance, max-Sharpe, Black–Litterman, risk parity, hierarchical risk parity, Kelly | closed forms to 1e-8, numpy/scipy reference values |
 | `eval` | probabilistic and deflated Sharpe, probability of backtest overfitting, purged / combinatorial cross-validation | worked deflated-Sharpe example, brute-force overfitting probability |
+| `backtest` | event-driven backtester: simulated venue and ITCH-replay venue, latency, fees, queue-position fill models (risk-averse, probabilistic, exact L3 FIFO), parameter sweeps | no look-ahead proven over 10^4 events, idle strategy leaves the simulator hash unchanged, hand-computed fees/ledger/queue cases, bit-identical on 1/4/16 threads |
+| `ml` | ridge, elastic net, logistic regression, gradient-boosted trees, small MLP, fractional differentiation, triple-barrier labels, purged CV | closed forms and independent solves to 1e-8..1e-10, backprop gradients vs numerical to 1e-6, GBT bit-identical on 1/4/16 threads |
 | `flow` | Hawkes order-flow simulation and fitting, latent-liquidity crowd, order-flow imbalance, micro-price | stationary rate within statistical error; residual KS test |
 
 Selected measured numbers (one machine, noisy, see each library's `bench/baseline.csv`): matching engine about 4.9 M operations/s
@@ -43,6 +45,7 @@ Selected measured numbers (one machine, noisy, see each library's `bench/baselin
   bug (fill-or-kill vs self-trade prevention) was found and fixed.
 - The journal survives a process crash but has **no power-loss durability**, and a full disk crashes the process.
 - The ITCH codec was verified against the Nasdaq specification, not against real exchange capture files.
+- A research-note claim about SSVI no-arbitrage (any γ in (0,1)) turned out to be wrong and was corrected in code; the Heston fourth-cumulant constant in the note was right and an early numerical value in the code was wrong. Both are logged in `LIMITS.md`.
 - Some benchmark targets are marginal or missed (e.g. 1M-deep book 3.95 M ops/s against a 4 M soft target); see the `LIMITS.md` in each library.
 - Every library has a `LIMITS.md` listing deviations from the plan and open issues.
 
@@ -54,7 +57,7 @@ No system compiler is needed: the toolchain is `zig c++` installed from PyPI.
 uv venv .toolchain/.venv
 uv pip install --python .toolchain/.venv/bin/python ziglang cmake ninja
 
-QC_JOBS=4 ./build.sh release --test     # build + all tests (about 3 minutes)
+QC_JOBS=4 ./build.sh release --test     # build + all tests (about 4 minutes)
 ./build.sh ubsan --test                 # undefined-behaviour sanitizer
 ./build.sh tsan --test                  # thread sanitizer (parallel tests)
 ```

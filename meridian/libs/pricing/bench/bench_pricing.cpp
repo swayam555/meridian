@@ -10,9 +10,13 @@
 #include <qc/timer.hpp>
 
 #include "meridian/pricing/black_scholes.hpp"
+#include "meridian/pricing/calibrate.hpp"
 #include "meridian/pricing/cos.hpp"
 #include "meridian/pricing/dual_math.hpp"
 #include "meridian/pricing/lewis.hpp"
+#include "meridian/pricing/sabr.hpp"
+#include "meridian/pricing/ssvi.hpp"
+#include "meridian/pricing/svi.hpp"
 
 using namespace meridian::pricing;
 
@@ -55,6 +59,38 @@ int main(int argc, char** argv) {
     row("bs_price", time_us([&](int i) { return bs_price(100, 100 + 1e-9 * i, 1.0, 0.05, 0.0, 0.2, true); }, 200000), 200000);
     const double p0 = bs_price(100, 100, 1.0, 0.05, 0.0, 0.2, true);
     row("bs_implied_vol", time_us([&](int i) { return *implied_vol(p0 + 1e-9 * i, 100, 100, 1.0, 0.05, 0.0, true); }, 20000), 20000);
+
+    // Smile fitting (WP-15): noise-free slices, one fit per call.
+    {
+        const SviRaw truth{0.02, 0.3, -0.4, 0.05, 0.2};
+        std::vector<double> k, w;
+        for (int i = 0; i < 25; ++i) {
+            k.push_back(-0.8 + 1.6 * i / 24.0);
+            w.push_back(svi_w(truth, k.back()));
+        }
+        row("svi_fit_25pts", time_us([&](int i) { return svi_fit(k, w, 1 + i).rmse; }, 5), 5);
+        const SsviParams sp{-0.3, 1.0, 0.5};
+        std::vector<SsviQuote> q;
+        for (double th : {0.02, 0.05, 0.1, 0.2, 0.4}) {
+            for (int i = 0; i < 8; ++i) q.push_back({th, -0.6 + 1.0 * i / 7.0, ssvi_w(sp, th, -0.6 + 1.0 * i / 7.0)});
+        }
+        row("ssvi_fit_40pts", time_us([&](int) { return ssvi_calibrate(q).rmse; }, 50), 50);
+        std::vector<double> sk, siv;
+        for (double m : {0.7, 0.8, 0.9, 0.95, 1.0, 1.05, 1.1, 1.2, 1.35}) {
+            sk.push_back(m);
+            siv.push_back(sabr_iv_hagan(1.0, m, 1.0, 0.25, 0.5, -0.35, 0.6));
+        }
+        row("sabr_calibrate_9pts", time_us([&](int) { return sabr_calibrate(1.0, 1.0, 0.5, sk, siv).rmse; }, 200), 200);
+        std::vector<HestonQuote> hq;
+        for (double T : {0.25, 0.5, 1.0, 1.5, 2.0}) {
+            const auto cf = heston_cf(0, 0, fo, T);
+            for (double m : {0.8, 0.88, 0.94, 0.98, 1.02, 1.06, 1.12, 1.2}) {
+                hq.push_back({T, 100 * m, cos_price(*cf, 100, 100 * m, 0, 0, m >= 1.0, c256), m >= 1.0});
+            }
+        }
+        const HestonParams start{2.0, 0.05, 0.3, -0.3, 0.03};
+        row("heston_calibrate_5x8", time_us([&](int) { return heston_calibrate(100, 0, 0, hq, start).rmse; }, 10), 10);
+    }
 
     // Dual<4> vs double: the same Black price, discounted, with 4 derivative lanes.
     const double td = time_us([&](int i) { return bs_price(100 + 1e-9 * i, 100, 1.0, 0.05, 0.0, 0.2, true); }, 200000);
