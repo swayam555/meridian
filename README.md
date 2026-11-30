@@ -2,9 +2,9 @@
 
 ### A quantitative-trading platform in C++20: an exchange you can connect to, the market data it publishes, a crash-safe event log, risk and portfolio maths, and option pricing — each piece checked against closed forms, published numbers, or an independent reference.
 
-**Status: work in progress — 18 of 20 planned work packages are published, plus part of the integration package.** Still
-unpublished: the market-making strategies, the end-to-end demo, and the integration scenarios that depend on them. The plan
-is in [`meridian/WORKPLAN.md`](meridian/WORKPLAN.md). Nothing here is a trading system and nothing is investment advice.
+**Status: all 20 planned work packages are published and passing.** The end-to-end demo (`mer_demo`, with the result tables in
+`meridian/results/`) and the plan are in [`meridian/DEMO.md`](meridian/DEMO.md) and [`meridian/WORKPLAN.md`](meridian/WORKPLAN.md).
+Nothing here is a trading system and nothing is investment advice.
 
 ```
  simulated crowd ──▶ ┌────────────────────┐ ──▶ ITCH-style feed ──▶ order-book rebuilder
@@ -34,7 +34,8 @@ is in [`meridian/WORKPLAN.md`](meridian/WORKPLAN.md). Nothing here is a trading 
 | `ml` | ridge, elastic net, logistic regression, gradient-boosted trees, small MLP, fractional differentiation, triple-barrier labels, purged CV | closed forms and independent solves to 1e-8..1e-10, backprop gradients vs numerical to 1e-6, GBT bit-identical on 1/4/16 threads |
 | `exec` | Almgren–Chriss, Obizhaeva–Wang, transient-impact propagator, TWAP/VWAP/POV/implementation-shortfall, pre-registered impact experiment | closed forms, optimiser vs Obizhaeva–Wang within 1% |
 | `alpha` | ADF, Engle–Granger, Johansen, Ornstein–Uhlenbeck thresholds, Kalman pairs trading, order-flow ML signal | statsmodels reference values to 1e-8, ADF size and power by simulation |
-| integration tests | six cross-library scenarios: journal replay, simulator vs replayed fills, pricing surface, risk and portfolio, signal pipeline, crash recovery | identical state hashes after replay; simulator and replay fills agree exactly on runs the test order did not disturb |
+| `mm` | Avellaneda–Stoikov and GLFT market making (closed form and exact), volatility and fill-intensity estimators, a quoting strategy, Sharpe/PBO helpers | closed forms, exact GLFT vs closed form, hand-checked strategy cases |
+| integration tests | ten cross-library scenarios: journal replay, gateway with a market maker, simulator vs replayed fills, execution vs market maker, pricing surface, risk and portfolio, signal pipeline, crash recovery | identical state hashes after replay; simulator and replay fills agree exactly on runs the test order did not disturb |
 | `flow` | Hawkes order-flow simulation and fitting, latent-liquidity crowd, order-flow imbalance, micro-price | stationary rate within statistical error; residual KS test |
 
 Selected measured numbers (one machine, noisy, see each library's `bench/baseline.csv`): matching engine about 4.8–4.9 M operations/s
@@ -48,6 +49,8 @@ Selected measured numbers (one machine, noisy, see each library's `bench/baselin
   in `meridian/libs/exec/results/`.
 - **The ML signal does not make money.** Purged cross-validation AUC is about 0.75–0.77 on simulated data, yet all 12 configurations
   lose after crossing the spread.
+- **Market making:** over 20 seeds the inventory-controlled quoters (Avellaneda–Stoikov, GLFT) cut inventory spread by about 80% but
+  earned less than the symmetric quoter (349 and 505 against 826 ticks per hour). No fees or liquidation costs are modelled.
 - **Bermudan max-call prices fall below the published intervals** (8.012 / 13.857 / 21.229); the regression basis limits the
   Monte Carlo estimate. The check is logged as a soft failure.
 - The American-option finite-difference solver can **under-resolve without warning** at low volatility and high rates
@@ -77,7 +80,7 @@ QC_JOBS=4 ./build.sh release --test     # build + all tests (about 4 minutes)
 ./build.sh tsan --test                  # thread sanitizer (parallel tests)
 ```
 
-Examples (after a release build): `build/release/meridian/libs/exchange/mer_book --scenario auction`,
+Run the demo acts with `mer_demo <act>` or `meridian/tools/run_demo.sh` (about 8 minutes). Examples (after a release build): `build/release/meridian/libs/exchange/mer_book --scenario auction`,
 `mer_price --model heston --convergence`, `mer_american`, `mer_rough`, `mer_itch_tool`, `mer_gateway_server`, `mer_journal_tool`, `mer_risk`, `mer_eval`.
 (Use `QC_JOBS=4` on small machines.)
 

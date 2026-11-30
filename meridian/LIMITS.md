@@ -1,11 +1,8 @@
 # Meridian limits
 
 Meridian is a research and education platform. Its markets are simulated, its protocols are its own, and no
-component is certified for live trading.
-
-**Not published yet:** the market-making library, the `mer_demo` showcase binary, its scripts and result files, and
-the integration scenarios that depend on them. Notes below that mention the demo, `run_demo.sh`, I-8 or I-9 refer to
-those unpublished parts.
+component is certified for live trading. Every headline number in DEMO.md is produced by a named, seeded
+experiment and can be regenerated with `tools/run_demo.sh`.
 
 Per-library limits:
 
@@ -19,6 +16,7 @@ Per-library limits:
 - [backtest](libs/backtest/LIMITS.md)
 - [eval](libs/eval/LIMITS.md)
 - [ml](libs/ml/LIMITS.md)
+- [mm](libs/mm/LIMITS.md)
 - [exec](libs/exec/LIMITS.md)
 - [alpha](libs/alpha/LIMITS.md)
 - [pricing](libs/pricing/LIMITS.md)
@@ -28,6 +26,7 @@ Per-library limits:
 ## Known negative results
 
 - The square-root impact law was **not** reproduced: fitted exponent 1.36, 95% CI 0.71 to 6.72 (exec LIMITS).
+- Inventory-aware market makers (AS, GLFT) cut inventory risk but earned **less** than the symmetric quoter (mm LIMITS).
 - The ML signal has a purged-CV AUC well above 0.5 on simulated flow and still **loses money** after paying the spread
   (alpha LIMITS). The AUC reflects the mechanics of the zero-intelligence simulator.
 - Overfitting statistics (DSR, PBO) from one data set are noisy; they are quoted as means over seeds.

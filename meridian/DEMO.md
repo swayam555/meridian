@@ -68,7 +68,12 @@ sizes), **Measured as**, **Expected** (pre-declared range and reasoning), **If n
 - **If not:** the published 5.785155450 differs from our value by 1.6e-8. We report our converged digits, never
   the published ones. If the convergence is not exponential for some N (truncation range L too small), the table
   shows the plateau, and LIMITS.md gets the L used.
-- **Result:** _TBD by WP-20_
+- **Result:** Price at N = 500 is 5.785155433953; |error| 4.72e-11 against 5.785155434 (met, abs 1e-8) and 2.98e-12 against our
+  N = 4096 value 5.785155433956. |error vs N = 4096| for N = 32/64/96/128/160/192/256/384: 2.5e-1, 6.2e-3, 3.3e-3, 4.1e-4,
+  7.5e-6, 1.3e-5, 6.1e-8, 5.2e-10. The decay is roughly exponential but not monotone (N = 192 is worse than N = 160). Our
+  N = 64 and N = 160 prices (5.778911, 5.785163) differ from the [S] values 5.77236 and 5.7851329. Time per price at
+  N = 256: 66 us, **target of 50 us missed**. Command used: `mer_demo price`. AMD Ryzen 7 5700U, 16 hardware threads, 2026-11-28, shared desktop (load average about 6-11).
+  CSV: `results/h1_cos_convergence.csv`
 - **CSV:** `results/h1_cos_convergence.csv`
 
 ### H2 — Matching engine and feed throughput
@@ -83,7 +88,10 @@ sizes), **Measured as**, **Expected** (pre-declared range and reasoning), **If n
   hooks). A result between 2 and 4 Mops/s would be unremarkable.
 - **If not:** report the number as it is, with a `perf record`-free breakdown from the 3 bench rows (deep book vs
   shallow), and note which target was missed. No optimisation is done to make the headline.
-- **Result:** _TBD by WP-20_
+- **Result:** Median of 3 runs: engine mix 4.75 M commands/s (1 symbol), 4.63 (8 symbols), **3.69 with 10^6 resting orders (below
+  4: missed for the deep book)**; ITCH decode **48.1 M msg/s, target of 50 missed** (a separate `bench_all.sh` run: 49.1).
+  Targets met for the 1- and 8-symbol mixes only. AMD Ryzen 7 5700U, 16 hardware threads, 2026-11-28, shared desktop (load average about 6-11).
+  CSV: `results/h2_throughput.csv`
 - **CSV:** `results/h2_throughput.csv`
 
 ### H3 — Correctness by volume: differential, property and fuzz
@@ -99,7 +107,12 @@ sizes), **Measured as**, **Expected** (pre-declared range and reasoning), **If n
 - **If not:** not applicable. A failure is a bug and is fixed before the demo ships. The headline states
   explicitly that the fuzzer is blind mutational (not coverage-guided) and that "0 crashes" is evidence of
   robustness, not proof.
-- **Result:** _TBD by WP-20_
+- **Result:** 51.0 M engine commands checked against the reference engine (4e7 plain flow + 1e7 every order type + 1e6 in act 2;
+  expected >= 4e7: met), 200 QPs cross-checked (met), 60.47 M fuzz executions across 6 targets (1e7 each with seed 1 plus
+  the short ctest-sized runs; expected > 6e7: met): 0 mismatches, 0 crashes. UBSan suite 223/223 with no UB report; the
+  long fuzz runs themselves had no sanitizer. The fuzzer is blind mutational, not coverage-guided: "0 crashes" is evidence
+  of robustness, not proof. 2026-11-28.
+  CSV: `results/h3_correctness_counts.csv` (long runs: `results/fuzz_long.csv`)
 - **CSV:** `results/h3_correctness_counts.csv`
 
 ### H4 — The journal is the truth: replay and crash recovery
@@ -116,7 +129,14 @@ sizes), **Measured as**, **Expected** (pre-declared range and reasoning), **If n
 - **If not:** a hash mismatch is a release-blocking bug. Out of scope, and stated in the claim's footnote:
   durability across power loss (no fsync-ordering guarantees are tested on real hardware), and disks other than
   this one.
-- **Result:** _TBD by WP-20_
+- **Result:** Live session (60 s, 16 ZI clients + 1 AS maker over TCP): 7268 commands; two full replays and 5 snapshot-plus-tail
+  reconstructions all equal the live engine hash (met); client fill ledgers equal the journal's. Kill -9 mid-run during a
+  4-client flood: 358183 records recovered, replayed twice and from 2 snapshots to the same hash (a self-consistency check:
+  a killed server leaves no checkpoint to compare with). The recorded-checkpoint claim is I-10: 5 SIGKILLs and 7 truncated
+  segments, 896 checkpoint hashes matched. Engine replay 5.3 M records/s on the 7269-record live journal (4.7 in an earlier
+  run; met, > 1 M); `replay_1e6` (10.6 M records/s) replays a key-value state machine, not the engine. No power-loss claim.
+  AMD Ryzen 7 5700U, 16 hardware threads, 2026-11-28, shared desktop (load average about 6-11).
+  CSV: `results/h4_replay.csv`
 - **CSV:** `results/h4_replay.csv`
 
 ### H5 — Gateway loopback round trip
@@ -131,7 +151,12 @@ sizes), **Measured as**, **Expected** (pre-declared range and reasoning), **If n
   tuning). Ack loss = 0 [H]: tested in WP-10 and I-2.
 - **If not:** report the numbers. The WAL append without fsync per message is part of the path; the headline says
   which fsync policy was used (batch). The claim never compares itself to a real exchange.
-- **Result:** _TBD by WP-20_
+- **Result:** Single order, full path with the journal on: p50 32.9 us, p99 48.8 us over 10000 pings (met, p50 <= 50). Journal off
+  (`mer_bench_gateway`): p50 31.6 us, p99 39.5 us. **The p99 is only about 1.5 times the p50, not "several times".**
+  16-client flood (window 64, journal on): 349 k order replies/s (497 k commands/s), RTT p50 2.2 ms, p99 4.8 ms
+  (queueing), 0 lost or duplicated acks. Paced 60 s live session (about 75 orders/s): p50 282 us, p99 580 us. Fsync policy:
+  none per message and no batched fsync (mapped file; `msync(MS_ASYNC)` only at server stop). AMD Ryzen 7 5700U, 16 hardware threads, 2026-11-28, shared desktop (load average about 6-11).
+  CSV: `results/h5_gateway_rtt.csv`, `results/h5_gateway_bench.csv`
 - **CSV:** `results/h5_gateway_rtt.csv`
 
 ### H6 — Square-root impact: reproduced or not (pre-registered)
@@ -154,7 +179,12 @@ sizes), **Measured as**, **Expected** (pre-declared range and reasoning), **If n
 - **If not:** outcome (b) is reported, with the parameters and the A9 precedent. A δ in (0.7, 1) with the CI
   excluding 1 is reported as "concave but steeper than sqrt". The parameters are never re-tuned after seeing the
   result. Any later re-run with different parameters is a new, separately labelled experiment.
-- **Result:** _TBD by WP-20_
+- **Result:** **Outcome (b): the square-root law was NOT reproduced.** delta = 1.36, 95% CI [0.71, 6.72], R2 0.91, 5 of 6 buckets
+  positive (the pass band [0.4, 0.7] is missed; the CI includes 1). Secondary NLS delta 1.21 [0.91, 1.58]. Decay ratio
+  0.10. Paired impact in sigma units for Q/V = 0.0025 to 0.08: -0.021, 0.019, 0.032, 0.044, 0.375, 0.641: indistinguishable
+  from zero up to 0.02, so the data do not establish linear impact either. Latent parameters: density slope 20, reveal 5
+  ticks, memory 600 s, fundamental vol 0.1; 200 seeds. Nothing was re-tuned.
+  CSV: `results/h6_impact.csv`
 - **CSV:** `results/h6_impact.csv` (per-seed rows plus the fit)
 
 ### H7 — Market making: inventory control vs PnL (no winner assumed)
@@ -175,7 +205,14 @@ sizes), **Measured as**, **Expected** (pre-declared range and reasoning), **If n
     (replay looks better), but its size is not predicted.
 - **If not:** if sd(q)_AS ≥ sd(q)_Sym, that is a bug in the AS implementation or the estimators and blocks the
   demo. Every PnL outcome is shipped as measured.
-- **Result:** _TBD by WP-20_
+- **Result:** gamma 0.1, 20 seeds, ticks per hour: Symmetric PnL 826 +- 15, sd(q) 3.53; AS 348 +- 10, sd(q) 0.65 (paired ratio 0.18);
+  GLFT 505 +- 7, sd(q) 0.79 (ratio 0.22). sd(q)_AS < sd(q)_Sym (met). **The inventory-aware quoters earn less than the
+  symmetric one** (AS -478 +- 17, GLFT -321 +- 13). Grid of 27: DSR 1.000 per seed on average over 20 seeds, PBO
+  0.034 +- 0.011: **the expectation "DSR below 0.95" is missed**; with strongly correlated configs and iid-assumed minute
+  returns this is not evidence of profitability. ReplayVenue on the recorded strategy-free market: Symmetric 1066, AS 835,
+  GLFT 894, i.e. replay looks better by 240 / 487 / 389 ticks (sign as expected).
+  Command used: `mer_demo mm`.
+  CSV: `results/h7_mm.csv`, `results/h7_mm_grid.csv`
 - **CSV:** `results/h7_mm.csv`
 
 ### H8 — Alpha with the overfitting tax shown
@@ -195,7 +232,15 @@ sizes), **Measured as**, **Expected** (pre-declared range and reasoning), **If n
     to Δmid. We expect 0.50-0.56 [S]. AUC on shuffled labels: 0.5, soft ±0.01, hard ±0.03 (the WP-14 purged-CV band).
 - **If not:** a noise-control DSR > 0.95 or a PBO outside the band is a bug (evaluation leakage). Any ML AUC is
   shipped as measured, including "no edge".
-- **Result:** _TBD by WP-20_
+- **Result:** All figures are means over seeds +- se. Planted pair (11 seeds): Engle-Granger rejects in 11/11; best-config SR 0.181 +-
+  0.021 per 10 s sample; **DSR 0.61 +- 0.11 (expected > 0.95: missed); PBO 0.145 +- 0.040 (expected < 0.1: missed)**. ML
+  (11 seeds, purged CV): AUC logistic 0.751, ridge 0.751, GBT 0.737 (+- 0.007), **far above the expected 0.50-0.56
+  (missed)**; it reflects the mechanics of the zero-intelligence simulator. **The signal loses money after the spread**:
+  best of 12 configs -1508 +- 62 tick-lots, DSR 0.000, PBO 0.012 (low only because "higher threshold loses less" is
+  stable). Shuffled labels: AUC 0.505, 0.505, 0.504 +- 0.008 (inside the soft band). Noise control (50 series, 20 seeds):
+  PBO 0.557 +- 0.044 (inside the hard band [0.35, 0.65]; **outside the soft [0.45, 0.55]**), DSR 0.50 +- 0.04 (< 0.95, met).
+  Command used: `mer_demo alpha`.
+  CSV: `results/h8_alpha.csv`
 - **CSV:** `results/h8_alpha.csv`
 
 ### H9 — American and Bermudan prices inside the literature bounds
@@ -212,7 +257,12 @@ sizes), **Measured as**, **Expected** (pre-declared range and reasoning), **If n
   soft: an LSM lower bound may sit just below. α = 1 → Heston abs 1e-6 [H].
 - **If not:** an LSM point below the hard band means a bad basis or ITM filter (a bug). A point inside the hard band
   but outside AB is reported as "low-biased by X".
-- **Result:** _TBD by WP-20_
+- **Result:** PDE 800 x 400: 6.09005 against CRR n = 8000 6.09028 (difference -2.3e-4; met). LSM put grid: 20/20 within 3 se + 0.02
+  (met), 16/20 within 2 se, 16/20 below the reference, worst -0.0233. Bermudan max-call S0 = 90/100/110: 8.021 / 13.853 /
+  21.272 (se 0.025 / 0.029 / 0.032): 3/3 inside the hard band, **0/3 inside the Andersen-Broadie intervals (all low-biased,
+  below)**. Rough Heston at alpha = 1, 2000 Adams steps: 5.785155217, |difference| 2.2e-7 from Heston (met, 1e-6).
+  Command used: `mer_demo american`.
+  CSV: `results/h9_american.csv`
 - **CSV:** `results/h9_american.csv`
 
 ### H10 — VaR backtesting catches the fat-tail mistake
@@ -232,7 +282,13 @@ sizes), **Measured as**, **Expected** (pre-declared range and reasoning), **If n
   - The Kupiec formula and its table are [H] (WP-06). The counts are measured.
 - **If not:** if the normal model is *not* rejected, report that. 2750 days may be too few at this fat-tail
   strength, and the per-window Basel zones carry the story instead.
-- **Result:** _TBD by WP-20_
+- **Result:** 2750 out-of-sample days, seed 5, expected 27.5: normal 63 exceptions (Kupiec LR 33.9, p < 1e-4; rejected as expected, but
+  far above the "about 40"), historical 44 (LR 8.5, p 0.0036), EVT 38 (LR 3.6, p 0.057). **"Historical and EVT close to
+  27.5" is missed**: historical is rejected too. Christoffersen LR_ind 8.7 / 11.9 / 5.8: exceptions cluster, because the
+  three models ignore volatility clustering. Basel 250-day windows green/yellow/red: normal 0.55/0.27/0.18, historical and
+  EVT 0.73/0.18/0.09. GARCH-filtered normal 40 and historical 34 exceptions. Over 20 further seeds: normal 55.4 +- 1.6
+  (Kupiec rejects 20/20), historical 42.8 (70%), EVT 39.5 (55%).
+  CSV: `results/h10_var_backtest.csv`
 - **CSV:** `results/h10_var_backtest.csv`
 
 ---
@@ -251,13 +307,13 @@ sizes), **Measured as**, **Expected** (pre-declared range and reasoning), **If n
 
 | ID | One-line result | Expected met? | CSV |
 |---|---|---|---|
-| H1 | _TBD_ | _TBD_ | results/h1_cos_convergence.csv |
-| H2 | _TBD_ | _TBD_ | results/h2_throughput.csv |
-| H3 | _TBD_ | _TBD_ | results/h3_correctness_counts.csv |
-| H4 | _TBD_ | _TBD_ | results/h4_replay.csv |
-| H5 | _TBD_ | _TBD_ | results/h5_gateway_rtt.csv |
-| H6 | _TBD_ | _TBD_ | results/h6_impact.csv |
-| H7 | _TBD_ | _TBD_ | results/h7_mm.csv |
-| H8 | _TBD_ | _TBD_ | results/h8_alpha.csv |
-| H9 | _TBD_ | _TBD_ | results/h9_american.csv |
-| H10 | _TBD_ | _TBD_ | results/h10_var_backtest.csv |
+| H1 | 5.785155434 reproduced (4.7e-11); 66 us per price at N=256 | Price yes; 50 us target missed | results/h1_cos_convergence.csv |
+| H2 | engine 4.75 M/s (1 sym), 3.69 M/s (deep); ITCH 48.1 M msg/s | Partly: deep book and ITCH targets missed | results/h2_throughput.csv |
+| H3 | 51.0 M diff commands, 200 QPs, 60.47 M fuzz executions: 0 mismatches, 0 crashes | Yes | results/h3_correctness_counts.csv |
+| H4 | replay and recovery hashes identical; 896 checkpoints; 5.3 M records/s | Yes | results/h4_replay.csv |
+| H5 | ping p50 32.9 us, p99 48.8 us (journal on); 349 k replies/s; 0 lost | p50 and acks yes; p99/p50 smaller than expected | results/h5_gateway_rtt.csv |
+| H6 | sqrt law NOT reproduced: delta 1.36, CI [0.71, 6.72] | No: outcome (b) | results/h6_impact.csv |
+| H7 | AS/GLFT cut sd(q) by 82%/78% but earn less than symmetric | sd(q) yes; DSR expectation missed | results/h7_mm.csv |
+| H8 | pair DSR 0.61, PBO 0.145; ML AUC 0.75 but loses money; noise PBO 0.56 | No: pair DSR/PBO and ML AUC missed | results/h8_alpha.csv |
+| H9 | PDE 6.09005; LSM 20/20; Bermudan 3/3 in hard band, all below AB; rough-Heston limit 2.2e-7 | Hard yes; Bermudan inside AB missed | results/h9_american.csv |
+| H10 | exceptions normal 63, hist 44, EVT 38 (expected 27.5) | Normal rejected yes; hist/EVT near 27.5 missed | results/h10_var_backtest.csv |
